@@ -7,14 +7,26 @@ import {
 import ProgressRing from './components/ProgressRing';
 import SettingsModal from './components/SettingsModal';
 import { formatTime, formatDuration } from './utils/timeFormatters';
-import { ICON_MAP, INITIAL_TASKS } from './constants/routineData';
+import { ICON_MAP } from './constants/routineData';
 import type { Task } from './types';
+import {
+  PROGRESS_TTL_MS,
+  clearProgress,
+  loadProgress,
+  loadSettings,
+  saveProgress,
+  saveSettings,
+} from './utils/storage';
 
 export default function App() {
-  const [userName, setUserName] = useState("Ankit");
-  const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
-  const [wakeUpTime, setWakeUpTime] = useState(8 * 60 + 30); // 8:30 AM in minutes
-  const [completedTasks, setCompletedTasks] = useState<number[]>([]); 
+  const [initialSettings] = useState(() => loadSettings());
+  const [initialProgress] = useState(() => loadProgress());
+
+  const [userName, setUserName] = useState(initialSettings.userName);
+  const [tasks, setTasks] = useState<Task[]>(initialSettings.tasks);
+  const [wakeUpTime, setWakeUpTime] = useState(initialSettings.wakeUpTime);
+  const [completedTasks, setCompletedTasks] = useState<number[]>(initialProgress.completedTasks);
+  const [progressExpiresAt, setProgressExpiresAt] = useState<number>(initialProgress.expiresAt); 
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isCalibrationOpen, setIsCalibrationOpen] = useState(false);
   const [isGlobalSettingsOpen, setIsGlobalSettingsOpen] = useState(false);
@@ -28,6 +40,50 @@ export default function App() {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    saveSettings({ userName, tasks, wakeUpTime });
+  }, [userName, tasks, wakeUpTime]);
+
+  useEffect(() => {
+    const validTaskIds = new Set(tasks.map((task) => task.id));
+    setCompletedTasks((prev) => prev.filter((id) => validTaskIds.has(id)));
+  }, [tasks]);
+
+  useEffect(() => {
+    if (completedTasks.length === 0) {
+      clearProgress();
+      setProgressExpiresAt(0);
+      return;
+    }
+
+    const nextExpiresAt = progressExpiresAt > Date.now() ? progressExpiresAt : Date.now() + PROGRESS_TTL_MS;
+    if (nextExpiresAt !== progressExpiresAt) {
+      setProgressExpiresAt(nextExpiresAt);
+    }
+
+    saveProgress({ completedTasks, expiresAt: nextExpiresAt });
+  }, [completedTasks, progressExpiresAt]);
+
+  useEffect(() => {
+    if (!progressExpiresAt) return;
+
+    const remainingMs = progressExpiresAt - Date.now();
+    if (remainingMs <= 0) {
+      setCompletedTasks([]);
+      setProgressExpiresAt(0);
+      clearProgress();
+      return;
+    }
+
+    const timeout = setTimeout(() => {
+      setCompletedTasks([]);
+      setProgressExpiresAt(0);
+      clearProgress();
+    }, remainingMs);
+
+    return () => clearTimeout(timeout);
+  }, [progressExpiresAt]);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
@@ -77,7 +133,9 @@ export default function App() {
 
   const toggleTask = (id: number) => {
     setCompletedTasks(prev => 
-      prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]
+      prev.includes(id)
+        ? prev.filter(t => t !== id)
+        : [...prev, id]
     );
   };
 
