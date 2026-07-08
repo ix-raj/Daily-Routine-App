@@ -4,6 +4,7 @@ export interface Task {
   subtitle: string;
   duration: number;
   iconName: string;
+  iconColor?: string;
   tag: string;
   color: string;
   bg: string;

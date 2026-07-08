@@ -1,4 +1,4 @@
-import { INITIAL_TASKS } from '../constants/routineData';
+import { INITIAL_TASKS, normalizeTask } from '../constants/routineData';
 import type { Task } from '../types';
 
 export const SETTINGS_STORAGE_KEY = 'daily-routine-app.settings.v1';
@@ -40,7 +40,9 @@ export const loadSettings = (): StoredSettings => {
 
   return {
     userName: typeof parsed?.userName === 'string' && parsed.userName.trim() ? parsed.userName : 'Ankit',
-    tasks: Array.isArray(parsed?.tasks) && parsed.tasks.length > 0 ? parsed.tasks : INITIAL_TASKS,
+    tasks: Array.isArray(parsed?.tasks) && parsed.tasks.length > 0
+      ? parsed.tasks.map((task) => normalizeTask(task as Task))
+      : INITIAL_TASKS.map((task) => normalizeTask(task)),
     wakeUpTime: typeof parsed?.wakeUpTime === 'number' ? parsed.wakeUpTime : 8 * 60 + 30,
   };
 };

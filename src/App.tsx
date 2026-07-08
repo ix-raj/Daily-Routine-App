@@ -7,7 +7,7 @@ import {
 import ProgressRing from './components/ProgressRing';
 import SettingsModal from './components/SettingsModal';
 import { formatTime, formatDuration } from './utils/timeFormatters';
-import { ICON_MAP } from './constants/routineData';
+import { getIconColorStyles, ICON_MAP } from './constants/routineData';
 import type { Task } from './types';
 import {
   PROGRESS_TTL_MS,
@@ -17,6 +17,10 @@ import {
   saveProgress,
   saveSettings,
 } from './utils/storage';
+
+const resolveProgressExpiry = (previousExpiresAt: number, now: number) => {
+  return previousExpiresAt > now ? previousExpiresAt : now + PROGRESS_TTL_MS;
+};
 
 export default function App() {
   const [initialSettings] = useState(() => loadSettings());
@@ -36,6 +40,27 @@ export default function App() {
   const [timeLeft, setTimeLeft] = useState(25 * 60);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
 
+  const persistProgress = (nextCompletedTasks: number[], now: number) => {
+    if (nextCompletedTasks.length === 0) {
+      setProgressExpiresAt(0);
+      clearProgress();
+      return;
+    }
+
+    const nextExpiresAt = resolveProgressExpiry(progressExpiresAt, now);
+    setProgressExpiresAt(nextExpiresAt);
+    saveProgress({ completedTasks: nextCompletedTasks, expiresAt: nextExpiresAt });
+  };
+
+  const handleTasksChange = (nextTasks: Task[]) => {
+    setTasks(nextTasks);
+
+    const validIds = new Set(nextTasks.map((task) => task.id));
+    const nextCompletedTasks = completedTasks.filter((id) => validIds.has(id));
+    setCompletedTasks(nextCompletedTasks);
+    persistProgress(nextCompletedTasks, Date.now());
+  };
+
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
@@ -46,36 +71,9 @@ export default function App() {
   }, [userName, tasks, wakeUpTime]);
 
   useEffect(() => {
-    const validTaskIds = new Set(tasks.map((task) => task.id));
-    setCompletedTasks((prev) => prev.filter((id) => validTaskIds.has(id)));
-  }, [tasks]);
-
-  useEffect(() => {
-    if (completedTasks.length === 0) {
-      clearProgress();
-      setProgressExpiresAt(0);
-      return;
-    }
-
-    const nextExpiresAt = progressExpiresAt > Date.now() ? progressExpiresAt : Date.now() + PROGRESS_TTL_MS;
-    if (nextExpiresAt !== progressExpiresAt) {
-      setProgressExpiresAt(nextExpiresAt);
-    }
-
-    saveProgress({ completedTasks, expiresAt: nextExpiresAt });
-  }, [completedTasks, progressExpiresAt]);
-
-  useEffect(() => {
     if (!progressExpiresAt) return;
 
-    const remainingMs = progressExpiresAt - Date.now();
-    if (remainingMs <= 0) {
-      setCompletedTasks([]);
-      setProgressExpiresAt(0);
-      clearProgress();
-      return;
-    }
-
+    const remainingMs = Math.max(progressExpiresAt - Date.now(), 0);
     const timeout = setTimeout(() => {
       setCompletedTasks([]);
       setProgressExpiresAt(0);
@@ -132,25 +130,30 @@ export default function App() {
   };
 
   const toggleTask = (id: number) => {
-    setCompletedTasks(prev => 
-      prev.includes(id)
-        ? prev.filter(t => t !== id)
-        : [...prev, id]
-    );
+    setCompletedTasks((prev) => {
+      const nextCompletedTasks = prev.includes(id)
+        ? prev.filter((taskId) => taskId !== id)
+        : [...prev, id];
+
+      persistProgress(nextCompletedTasks, Date.now());
+      return nextCompletedTasks;
+    });
   };
 
   return (
     <div className={`min-h-screen font-sans selection:bg-purple-500/30 overflow-x-hidden pb-20 transition-colors duration-500 ${isDarkMode ? 'bg-[#0B1020] text-slate-300' : 'bg-slate-50 text-slate-600'}`}>
       
-      <SettingsModal 
-        isOpen={isGlobalSettingsOpen} 
-        onClose={() => setIsGlobalSettingsOpen(false)} 
-        userName={userName}
-        setUserName={setUserName}
-        tasks={tasks}
-        setTasks={setTasks}
-        isDarkMode={isDarkMode}
-      />
+      {isGlobalSettingsOpen && (
+        <SettingsModal
+          isOpen={isGlobalSettingsOpen}
+          onClose={() => setIsGlobalSettingsOpen(false)}
+          userName={userName}
+          setUserName={setUserName}
+          tasks={tasks}
+          setTasks={handleTasksChange}
+          isDarkMode={isDarkMode}
+        />
+      )}
 
       {/* Background Ambient Glows */}
       <div className={`fixed top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full blur-[120px] pointer-events-none transition-colors duration-500 ${isDarkMode ? 'bg-purple-600/10' : 'bg-purple-300/30'}`}></div>
@@ -293,6 +296,7 @@ export default function App() {
                 {processedTasks.map((task) => {
                   const isActive = task.id === firstIncompleteId;
                   const Icon = ICON_MAP[task.iconName] || ICON_MAP.Sun;
+                  const iconStyles = getIconColorStyles(task.iconColor);
 
                   return (
                     <div key={task.id} className="relative w-full group pl-10 md:pl-12">
@@ -324,7 +328,14 @@ export default function App() {
                         }
                       `}>
                         <div className="flex-1 flex items-start gap-4 md:gap-5">
-                          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${task.bg} ${task.color}`}>
+                          <div
+                            className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 border"
+                            style={{
+                              color: iconStyles.color,
+                              backgroundColor: iconStyles.backgroundColor,
+                              borderColor: iconStyles.borderColor,
+                            }}
+                          >
                             <Icon size={26} strokeWidth={1.5} />
                           </div>
                           
