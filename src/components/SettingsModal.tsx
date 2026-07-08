@@ -43,6 +43,7 @@ const SettingsModal = ({ isOpen, onClose, userName, setUserName, tasks, setTasks
   const [localTasks, setLocalTasks] = useState<Task[]>(tasks.map(normalizeTask));
   const [activePicker, setActivePicker] = useState<PickerState | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<number | null>(null);
+  
 
   const cardRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -167,29 +168,29 @@ const SettingsModal = ({ isOpen, onClose, userName, setUserName, tasks, setTasks
   const startDrag = (taskId: number, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     if (event.target instanceof HTMLElement && event.target.closest('button, input, textarea, select')) return;
-
+    
     const state = dragStateRef.current;
     if (state.timer) {
       window.clearTimeout(state.timer);
     }
-
+    
     state.taskId = taskId;
     state.pointerId = event.pointerId;
     state.startX = event.clientX;
     state.startY = event.clientY;
     state.dragging = false;
 
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer capture may fail on some mobile browsers; the drag still works with the timer.
-    }
-
     state.timer = window.setTimeout(() => {
       const currentState = dragStateRef.current;
       if (currentState.taskId === taskId) {
         currentState.dragging = true;
         setDraggingTaskId(taskId);
+        // Capture pointer ONLY after long press is verified
+        try {
+          (event.target as HTMLElement).setPointerCapture(event.pointerId);
+        } catch {
+          // Fallback if browser doesn't support capture here
+        }
       }
     }, LONG_PRESS_MS);
   };
@@ -319,7 +320,15 @@ const SettingsModal = ({ isOpen, onClose, userName, setUserName, tasks, setTasks
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
                     onPointerCancel={handlePointerUp}
-                    className={`p-4 sm:p-5 rounded-2xl border relative transition-all duration-200 select-none touch-none overflow-visible ${isDarkMode ? 'bg-[#0B1020] border-white/5' : 'bg-slate-50 border-slate-200'} ${draggingTaskId === task.id ? 'scale-[1.02] shadow-2xl ring-2 ring-purple-500/40 z-20' : 'hover:-translate-y-0.5'}`}
+                    className={`p-4 sm:p-5 rounded-2xl border relative transition-all duration-200 select-none ios-no-callout overflow-visible ${
+                      isDarkMode ? 'bg-[#0B1020] border-white/5' : 'bg-slate-50 border-slate-200'
+                    } ${
+                      draggingTaskId === task.id 
+                        ? isDarkMode
+                          ? 'scale-[1.03] shadow-[0_0_30px_rgba(139,92,246,0.3)] ring-2 ring-purple-500 bg-[#1e293b] brightness-125 z-20 touch-none text-white'
+                          : 'scale-[1.03] shadow-[0_0_30px_rgba(139,92,246,0.15)] ring-2 ring-purple-500 bg-white z-20 touch-none'
+                        : 'hover:-translate-y-0.5 touch-pan-y'
+                    }`}
                     style={{
                       transformOrigin: 'center',
                       opacity: draggingTaskId === task.id ? 0.96 : 1,

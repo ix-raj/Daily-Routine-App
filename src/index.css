@@ -32,3 +32,10 @@
     background-color: var(--color-slate-600);
   }
 }
+
+/* Prevent long-press contextual action save/print prompt menus on mobile devices */
+.ios-no-callout {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
